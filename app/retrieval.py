@@ -1,34 +1,246 @@
 
+import re
+
 from app.embeddings import model
 from app.vector_store import collection
 
 
-def search_policy(question, n_results=3):
+POLICY_KEYWORDS = {
+    "01_annual_leave_policy": [
+        "annual leave",
+        "unused leave",
+        "carry over",
+        "vacation",
+        "holiday allowance"
+    ],
 
-    # Check whether the database contains policy information
+    "02_sick_leave_policy": [
+        "sick leave",
+        "medical certificate",
+        "illness"
+    ],
+
+    "03_remote_and_hybrid_work_policy": [
+        "remote work",
+        "hybrid work",
+        "office days",
+        "work from home",
+        "office attendance",
+        "expected to be in the office",
+        "days in the office"
+    ],
+
+    "04_business_travel_policy": [
+        "business travel",
+        "international trip",
+        "domestic hotel",
+        "hotel cost",
+        "travel request"
+    ],
+
+    "05_expense_reimbursement_policy": [
+        "expense claim",
+        "expense reimbursement",
+        "claim deadline"
+    ],
+
+    "06_it_equipment_and_security_policy": [
+        "work laptop",
+        "lost laptop",
+        "lost my laptop",
+        "lost my work laptop",
+        "company equipment",
+        "laptop stolen",
+        "missing laptop",
+        "lost device",
+        "stolen device"
+    ],
+
+    "07_learning_and_development_policy": [
+        "training budget",
+        "courses",
+        "certification",
+        "study leave"
+    ],
+
+    "08_parental_leave_policy": [
+        "paternity leave",
+        "maternity leave",
+        "parental leave"
+    ],
+
+    "09_code_of_conduct_gifts_policy": [
+        "supplier gift",
+        "gift",
+        "gifts",
+        "bribe"
+    ],
+
+    "10_working_hours_and_overtime_policy": [
+        "working hours",
+        "overtime"
+    ]
+}
+
+
+def get_preferred_documents(question):
+    question = question.lower()
+    preferred = []
+
+    for doc_id, keywords in POLICY_KEYWORDS.items():
+
+        if any(keyword in question for keyword in keywords):
+            preferred.append(doc_id)
+
+    return preferred
+
+
+def get_section_priority(question, doc_id, section, title, text):
+    """
+    Give the most relevant section a better ranking score.
+    Lower scores appear first.
+    """
+
+    question = question.lower()
+    title = title.lower()
+
+    priority = 0
+
+    # Detect questions about lost or stolen devices.
+    lost_device_question = any(
+        phrase in question
+        for phrase in [
+            "lost laptop",
+            "lost my laptop",
+            "lost my work laptop",
+            "stolen laptop",
+            "stolen my laptop",
+            "missing laptop",
+            "lost device",
+            "stolen device",
+            "lost my device",
+            "work laptop"
+        ]
+    )
+
+    # Prioritize Section 2: Loss or theft.
+    if (
+        doc_id == "06_it_equipment_and_security_policy"
+        and section == "2"
+        and lost_device_question
+    ):
+        priority -= 1.0
+
+    # Small boost when words in the question match the section title.
+    question_words = set(
+        re.findall(r"\b\w+\b", question)
+    )
+
+    title_words = set(
+        re.findall(r"\b\w+\b", title)
+    )
+
+    common_words = question_words.intersection(title_words)
+
+    priority -= len(common_words) * 0.02
+
+    return priority
+
+
+def search_policy(question, n_results=3, max_distance=0.5):
+
     if collection.count() == 0:
         return []
 
-    # Convert the question into a numerical vector
-    question_embedding = model.encode([question]).tolist()
+    question = question.strip()
 
-    # Search for the most relevant policy sections
-    results = collection.query(
-        query_embeddings=question_embedding,
-        n_results=min(n_results, collection.count())
+    if not question:
+        return []
+
+    # Convert the question into an embedding.
+    question_embedding = model.encode(
+        [question]
+    ).tolist()
+
+    # Identify relevant policy documents.
+    preferred_docs = get_preferred_documents(question)
+
+    retrieved_sections = []
+    seen_sections = set()
+
+    # Search identified policy documents directly.
+    for doc_id in preferred_docs:
+
+        results = collection.query(
+            query_embeddings=question_embedding,
+            n_results=min(48, collection.count()),
+            where={"doc_id": doc_id}
+        )
+
+        for i, document in enumerate(results["documents"][0]):
+
+            metadata = results["metadatas"][0][i]
+            distance = results["distances"][0][i]
+
+            section_id = (
+                metadata["doc_id"],
+                metadata["section"]
+            )
+
+            if section_id in seen_sections:
+                continue
+
+            seen_sections.add(section_id)
+
+            # Calculate section relevance priority.
+            priority = get_section_priority(
+                question,
+                metadata["doc_id"],
+                metadata["section"],
+                metadata["title"],
+                document
+            )
+
+            retrieved_sections.append({
+                "doc_id": metadata["doc_id"],
+                "section": metadata["section"],
+                "title": metadata["title"],
+                "text": document,
+                "distance": distance,
+                "score": distance + priority
+            })
+
+    # If no policy category was identified,
+    # use general semantic search.
+    if not preferred_docs:
+
+        results = collection.query(
+            query_embeddings=question_embedding,
+            n_results=min(48, collection.count())
+        )
+
+        for i, document in enumerate(results["documents"][0]):
+
+            distance = results["distances"][0][i]
+
+            if distance > max_distance:
+                continue
+
+            metadata = results["metadatas"][0][i]
+
+            retrieved_sections.append({
+                "doc_id": metadata["doc_id"],
+                "section": metadata["section"],
+                "title": metadata["title"],
+                "text": document,
+                "distance": distance,
+                "score": distance
+            })
+
+    # Sort sections by relevance.
+    retrieved_sections.sort(
+        key=lambda result: result["score"]
     )
 
-    # Store the retrieved policy sections
-    retrieved_sections = []
-
-    for i in range(len(results["documents"][0])):
-
-        retrieved_sections.append({
-            "doc_id": results["metadatas"][0][i]["doc_id"],
-            "section": results["metadatas"][0][i]["section"],
-            "title": results["metadatas"][0][i]["title"],
-            "text": results["documents"][0][i],
-            "distance": results["distances"][0][i]
-        })
-
-    return retrieved_sections
+    # Return the most relevant sections.
+    return retrieved_sections[:n_results]
