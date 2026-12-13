@@ -1,6 +1,8 @@
 
-from fastapi import FastAPI
-from pydantic import BaseModel
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from app.retrieval import search_policy
 from app.answer_generator import generate_answer
@@ -15,7 +17,19 @@ app = FastAPI(
 
 # Define the structure of an employee's question
 class QuestionRequest(BaseModel):
-    question: str
+    question: str = Field(min_length=1, max_length=1000)
+
+
+# Handle invalid requests
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request,
+    exc: RequestValidationError
+):
+    return JSONResponse(
+        status_code=422,
+        content={"error": "Question must contain between 1 and 1000 characters."}
+    )
 
 
 # Homepage
@@ -27,24 +41,39 @@ def home():
     }
 
 
+# Health check
+@app.get("/health")
+def health():
+    return {
+        "status": "ok"
+    }
+
+
 # Ask the assistant a question
 @app.post("/ask")
 def ask_question(request: QuestionRequest):
 
-    question = request.question.strip()
+    question = request.question
 
-    if not question:
-        return {
-            "answer": "Please enter a question."
-        }
+    if not question.strip():
+        return JSONResponse(
+            status_code=422,
+            content={"error": "Question cannot be empty."}
+        )
 
-    # Find relevant policy information
-    results = search_policy(question)
+    try:
+        # Find relevant policy information
+        results = search_policy(question.strip())
 
-    # Generate the answer
-    answer = generate_answer(question, results)
+        # Generate the answer
+        response = generate_answer(question, results)
 
-    return {
-        "question": question,
-        "answer": answer
-    }
+        response["question"] = question
+
+        return response
+
+    except Exception:
+        return JSONResponse(
+            status_code=500,
+            content={"error": "An internal error occurred while processing your question."}
+        )

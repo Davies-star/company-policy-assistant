@@ -10,6 +10,8 @@ POLICY_KEYWORDS = {
         "annual leave",
         "unused leave",
         "carry over",
+        "carryover",
+        "carry-over",
         "vacation",
         "holiday allowance"
     ],
@@ -35,13 +37,20 @@ POLICY_KEYWORDS = {
         "international trip",
         "domestic hotel",
         "hotel cost",
-        "travel request"
+        "hotel",
+        "accommodation",
+        "travel request",
+        "domestic work trip"
     ],
 
     "05_expense_reimbursement_policy": [
+        "expense",
         "expense claim",
         "expense reimbursement",
-        "claim deadline"
+        "claim deadline",
+        "approval",
+        "approve",
+        "approver"
     ],
 
     "06_it_equipment_and_security_policy": [
@@ -88,7 +97,6 @@ def get_preferred_documents(question):
     preferred = []
 
     for doc_id, keywords in POLICY_KEYWORDS.items():
-
         if any(keyword in question for keyword in keywords):
             preferred.append(doc_id)
 
@@ -97,7 +105,7 @@ def get_preferred_documents(question):
 
 def get_section_priority(question, doc_id, section, title, text):
     """
-    Give the most relevant section a better ranking score.
+    Give relevant sections better ranking scores.
     Lower scores appear first.
     """
 
@@ -106,7 +114,7 @@ def get_section_priority(question, doc_id, section, title, text):
 
     priority = 0
 
-    # Detect questions about lost or stolen devices.
+    # Lost or stolen device questions.
     lost_device_question = any(
         phrase in question
         for phrase in [
@@ -123,15 +131,27 @@ def get_section_priority(question, doc_id, section, title, text):
         ]
     )
 
-    # Prioritize Section 2: Loss or theft.
     if (
         doc_id == "06_it_equipment_and_security_policy"
-        and section == "2"
+        and str(section) == "2"
         and lost_device_question
     ):
         priority -= 1.0
 
-    # Small boost when words in the question match the section title.
+    # Hotel approval questions need Expense Policy Section 3.
+    hotel_approval_question = (
+        any(word in question for word in ["hotel", "accommodation"])
+        and any(word in question for word in ["approval", "approve", "claim"])
+    )
+
+    if (
+        doc_id == "05_expense_reimbursement_policy"
+        and str(section) == "3"
+        and hotel_approval_question
+    ):
+        priority -= 1.0
+
+    # Match question words with section titles.
     question_words = set(
         re.findall(r"\b\w+\b", question)
     )
@@ -162,13 +182,13 @@ def search_policy(question, n_results=3, max_distance=0.5):
         [question]
     ).tolist()
 
-    # Identify relevant policy documents.
+    # Identify all relevant policy documents.
     preferred_docs = get_preferred_documents(question)
 
     retrieved_sections = []
     seen_sections = set()
 
-    # Search identified policy documents directly.
+    # Search each identified policy document.
     for doc_id in preferred_docs:
 
         results = collection.query(
@@ -184,7 +204,7 @@ def search_policy(question, n_results=3, max_distance=0.5):
 
             section_id = (
                 metadata["doc_id"],
-                metadata["section"]
+                str(metadata["section"])
             )
 
             if section_id in seen_sections:
@@ -192,7 +212,6 @@ def search_policy(question, n_results=3, max_distance=0.5):
 
             seen_sections.add(section_id)
 
-            # Calculate section relevance priority.
             priority = get_section_priority(
                 question,
                 metadata["doc_id"],
@@ -237,10 +256,10 @@ def search_policy(question, n_results=3, max_distance=0.5):
                 "score": distance
             })
 
-    # Sort sections by relevance.
+    # Sort by relevance.
     retrieved_sections.sort(
         key=lambda result: result["score"]
     )
 
-    # Return the most relevant sections.
+    # Return the requested number of results.
     return retrieved_sections[:n_results]
