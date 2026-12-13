@@ -6,9 +6,9 @@ import chromadb
 client = chromadb.PersistentClient(path="chroma_db")
 
 
-# Create or access our policy collection
+# Create a collection for the Markdown policies
 collection = client.get_or_create_collection(
-    name="company_policies",
+    name="company_policy_sections",
     metadata={"hnsw:space": "cosine"}
 )
 
@@ -18,15 +18,24 @@ def store_chunks(chunks, embeddings):
     documents = []
     metadatas = []
 
-    for i, chunk in enumerate(chunks):
-        ids.append(f"page_{chunk['page']}_chunk_{chunk['chunk']}")
+    for chunk in chunks:
+
+        # Create a unique ID for each policy section
+        ids.append(
+            f"{chunk['doc_id']}_section_{chunk['section']}"
+        )
+
+        # Store the actual policy text
         documents.append(chunk["text"])
 
+        # Store citation information
         metadatas.append({
-            "page": chunk["page"],
-            "chunk": chunk["chunk"]
+            "doc_id": chunk["doc_id"],
+            "section": chunk["section"],
+            "title": chunk["title"]
         })
 
+    # Save everything in ChromaDB
     collection.upsert(
         ids=ids,
         documents=documents,

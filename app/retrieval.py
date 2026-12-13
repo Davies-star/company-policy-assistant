@@ -5,28 +5,30 @@ from app.vector_store import collection
 
 def search_policy(question, n_results=3):
 
-    # Check whether the database contains information
+    # Check whether the database contains policy information
     if collection.count() == 0:
         return []
 
-    # Convert the employee's question into an embedding
+    # Convert the question into a numerical vector
     question_embedding = model.encode([question]).tolist()
 
-    # Search ChromaDB for similar policy information
+    # Search for the most relevant policy sections
     results = collection.query(
         query_embeddings=question_embedding,
         n_results=min(n_results, collection.count())
     )
 
-    # Prepare the search results
-    retrieved_chunks = []
+    # Store the retrieved policy sections
+    retrieved_sections = []
 
     for i in range(len(results["documents"][0])):
-        retrieved_chunks.append({
+
+        retrieved_sections.append({
+            "doc_id": results["metadatas"][0][i]["doc_id"],
+            "section": results["metadatas"][0][i]["section"],
+            "title": results["metadatas"][0][i]["title"],
             "text": results["documents"][0][i],
-            "page": results["metadatas"][0][i]["page"],
-            "chunk": results["metadatas"][0][i]["chunk"],
             "distance": results["distances"][0][i]
         })
 
-    return retrieved_chunks
+    return retrieved_sections
