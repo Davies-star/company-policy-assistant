@@ -8,7 +8,7 @@ The assistant searches through the documents to find relevant information and pr
 
 It is also designed to avoid guessing. If a question cannot be answered using the available documents, the assistant will clearly let the user know rather than provide misleading information.
 
-Features
+## Features
 
 - Easy access to company policies: Employees can ask questions in simple language and get relevant answers.
 - Document search: The assistant finds useful information from the available company policy documents.
@@ -95,5 +95,6 @@ python -m tests.test_retrieval
 python -m tests.test_answer_generator
 python -m tests.test_api
 ```
+Before running the API tests, make sure the FastAPI server is running in a separate terminal.
 
 These tests check document processing, policy retrieval, answer generation, and API responses.
