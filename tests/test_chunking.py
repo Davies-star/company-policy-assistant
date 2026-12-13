@@ -1,14 +1,17 @@
 
-from app.document_processor import extract_text_from_pdf
+from app.document_processor import extract_all_policy_sections
 from app.chunking import chunk_text
 
-pdf_path = "documents/test_policy.pdf"
+sections = extract_all_policy_sections("policies")
 
-pages = extract_text_from_pdf(pdf_path)
+chunks = chunk_text(sections)
 
-chunks = chunk_text(pages)
+print(f"Total sections: {len(sections)}")
+print(f"Total chunks: {len(chunks)}")
 
-for chunk in chunks:
-    print(f"\nPage: {chunk['page']}")
-    print(f"Chunk: {chunk['chunk']}")
-    print(chunk["text"])
+for chunk in chunks[:5]:
+    print("\n----------------------------")
+    print(f"Document: {chunk['doc_id']}")
+    print(f"Section: {chunk['section']}")
+    print(f"Title: {chunk['title']}")
+    print(f"Text: {chunk['text'][:200]}")

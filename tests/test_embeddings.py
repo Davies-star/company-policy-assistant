@@ -1,12 +1,10 @@
 
-from app.document_processor import extract_text_from_pdf
+from app.document_processor import extract_all_policy_sections
 from app.chunking import chunk_text
 from app.embeddings import generate_embeddings
 
-pdf_path = "documents/test_policy.pdf"
-
-pages = extract_text_from_pdf(pdf_path)
-chunks = chunk_text(pages)
+sections = extract_all_policy_sections("policies")
+chunks = chunk_text(sections)
 embeddings = generate_embeddings(chunks)
 
 print("Number of chunks:", len(chunks))
