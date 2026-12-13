@@ -1,27 +1,19 @@
 
-def chunk_text(pages, chunk_size=1000, overlap=200):
+def chunk_text(sections):
     chunks = []
 
-    for page in pages:
-        text = page["text"]
+    # Go through every section from the policy documents
+    for section in sections:
 
-        start = 0
-        chunk_number = 1
+        # Skip sections without any useful text
+        if not section["text"].strip():
+            continue
 
-        while start < len(text):
-            end = start + chunk_size
-
-            chunk = text[start:end].strip()
-
-            if chunk:
-                chunks.append({
-                    "page": page["page"],
-                    "chunk": chunk_number,
-                    "text": chunk
-                })
-
-                chunk_number += 1
-
-            start += chunk_size - overlap
+        chunks.append({
+            "doc_id": section["doc_id"],
+            "section": section["section"],
+            "title": section["title"],
+            "text": section["text"]
+        })
 
     return chunks
